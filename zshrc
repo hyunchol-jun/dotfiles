@@ -127,26 +127,51 @@ yt() {
 # NETWORK_TMOUT bounds orphaned mosh-servers (each one holds a tmux client) but is set
 # to a week, not a day, so a box you haven't touched in a while still resumes. when the
 # server does time out the tmux session itself survives untouched.
-_remote_mosh() {  # $1 = short name (for errors), $2 = user@host
-  mosh --ssh="ssh -o IdentitiesOnly=yes -i $HOME/.ssh/id_ed25519 -o ConnectTimeout=15" \
-       --server="MOSH_SERVER_NETWORK_TMOUT=604800 /opt/homebrew/bin/mosh-server" \
+# the minis are Macs (homebrew paths, attach to whatever session is there); pass
+# $3 and a tmux command for anything else — the thinkpad is Linux and may have no
+# tmux server running, so it uses `new -A` (attach, or create the session).
+# extra ssh options per target. the thinkpad's host key is stored under a name
+# (it is not keyed by IP), and these helpers connect by IP without ~/.ssh/config,
+# so without this ssh stops to ask about an "unknown" host.
+typeset -A _remote_ssh_extra=(
+  [joseph@100.120.144.81]='-o HostKeyAlias=thinkpad-omarchy'
+)
+
+# extra environment for mosh-server per target. mosh-server refuses to start
+# without a UTF-8 locale; the thinkpad's ssh shell has none set, and this
+# machine's own locale (which mosh offers as a fallback) is not generated there.
+typeset -A _remote_mosh_env=(
+  [joseph@100.120.144.81]='LANG=en_US.UTF-8'
+)
+
+_remote_mosh() {  # $1 = short name (for errors), $2 = user@host, [$3 = remote bin dir, $4.. = tmux args]
+  local name="$1" target="$2" bin="${3:-/opt/homebrew/bin}"
+  shift 2; (( $# )) && shift
+  (( $# )) || set -- attach
+  mosh --ssh="ssh -o IdentitiesOnly=yes -i $HOME/.ssh/id_ed25519 -o ConnectTimeout=15 ${_remote_ssh_extra[$target]}" \
+       --server="MOSH_SERVER_NETWORK_TMOUT=604800 ${_remote_mosh_env[$target]} $bin/mosh-server" \
        --predict=adaptive \
-       "$2" -- /opt/homebrew/bin/tmux attach \
-    || { echo "mosh to $1 failed — check tailscale is connected, or try ${1}ssh" >&2; return 1; }
+       "$target" -- "$bin/tmux" "$@" \
+    || { echo "mosh to $name failed — check tailscale is connected, or try ${name}ssh" >&2; return 1; }
 }
 
 # plain-ssh fallback for attaching, when mosh is unavailable. anything else mosh
 # cannot do (scp, port forwarding) lives in the *send / *fwd helpers below.
-_remote_ssh() {  # $1 = user@host
+_remote_ssh() {  # $1 = user@host, [$2 = remote bin dir, $3.. = tmux args]
+  local target="$1" bin="${2:-/opt/homebrew/bin}"
+  shift; (( $# )) && shift
+  (( $# )) || set -- attach
   ssh -t -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
       -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 \
-      "$1" /opt/homebrew/bin/tmux attach
+      ${=_remote_ssh_extra[$target]} "$target" "$bin/tmux" "$@"
 }
 
 alias mini1='_remote_mosh mini1 michaelkang@100.122.37.52'
 alias mini2='_remote_mosh mini2 josephjun@100.119.210.87'
+alias thinkpad='_remote_mosh thinkpad joseph@100.120.144.81 /usr/bin new -A -s main'
 alias mini1ssh='_remote_ssh michaelkang@100.122.37.52'
 alias mini2ssh='_remote_ssh josephjun@100.119.210.87'
+alias thinkpadssh='_remote_ssh joseph@100.120.144.81 /usr/bin new -A -s main'
 
 # Codex TUI attached to the local codex app-server (computer use works there,
 # unlike a plain `codex` session). Run ON a mini, inside its tmux; the server
@@ -181,81 +206,57 @@ cxr() {
   command codex --remote ws://127.0.0.1:4500 --yolo -m gpt-6-astra "$@"
 }
 
-# forward ports from mini1 so its dev servers open in this machine's browser
+# forward ports from a remote box so its dev servers open in this machine's browser
 # usage: mini1fwd [thisport:mini1port | port ...]   — ctrl-c to stop
 #   default: 3000 3001 3002 (implentio-app ui / app-v3 / api-v2 — the browser
 #   calls the api at localhost:3002, so Cognito login breaks without it)
 #   mini1fwd 3000            → localhost:3000 here → mini1's 3000
 #   mini1fwd 4000:3000 8080  → localhost:4000 here → mini1's 3000, plus 8080 → 8080
-mini1fwd() {
-  local specs=("$@") fwd=() local_p remote_p
+_remote_fwd() {  # $1 = short name, $2 = user@host, $3.. = port specs
+  local name="$1" target="$2"; shift 2
+  local specs=("$@") fwd=() local_p remote_p s
   (( ${#specs[@]} )) || specs=(3000 3001 3002)
   for s in "${specs[@]}"; do
     local_p="${s%%:*}"; remote_p="${s##*:}"
     fwd+=(-L "${local_p}:localhost:${remote_p}")
-    echo "http://localhost:${local_p} (this machine) → mini1:${remote_p}"
+    echo "http://localhost:${local_p} (this machine) → ${name}:${remote_p}"
   done
   echo "(ctrl-c to stop)"
-  ssh -N -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "${fwd[@]}" michaelkang@100.122.37.52 ||
-    ssh -N -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "${fwd[@]}" michaelkang@100.122.37.52
+  local ssh_opts=(-N -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519
+                  -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 ${=_remote_ssh_extra[$target]})
+  ssh "${ssh_opts[@]}" "${fwd[@]}" "$target" || ssh "${ssh_opts[@]}" "${fwd[@]}" "$target"
 }
+mini1fwd()    { _remote_fwd mini1 michaelkang@100.122.37.52 "$@" }
+mini2fwd()    { _remote_fwd mini2 josephjun@100.119.210.87 "$@" }
+thinkpadfwd() { _remote_fwd thinkpad joseph@100.120.144.81 "$@" }
 
-# same as mini1fwd, for mini2
-mini2fwd() {
-  local specs=("$@") fwd=() local_p remote_p
-  (( ${#specs[@]} )) || specs=(3000 3001 3002)
-  for s in "${specs[@]}"; do
-    local_p="${s%%:*}"; remote_p="${s##*:}"
-    fwd+=(-L "${local_p}:localhost:${remote_p}")
-    echo "http://localhost:${local_p} (this machine) → mini2:${remote_p}"
-  done
-  echo "(ctrl-c to stop)"
-  ssh -N -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "${fwd[@]}" josephjun@100.119.210.87 ||
-    ssh -N -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 "${fwd[@]}" josephjun@100.119.210.87
-}
-
-# copy a file (default: newest Desktop screenshot) to mini1 and put mini1's path
-# on this machine's clipboard, so you can cmd-v it into mini1's claude code.
+# copy a file (default: newest Desktop screenshot) to a remote box and put the
+# remote path on this machine's clipboard, so you can cmd-v it into that box's
+# claude code.
 # usage: mini1send            → newest ~/Desktop screenshot
 #        mini1send some.png   → that file
-mini1send() {
-  local src="$1" dest
+_remote_send() {  # $1 = short name, $2 = user@host, [$3 = file]
+  local name="$1" target="$2" src="$3" dir dest
   if [[ -z "$src" ]]; then
     src=$(print -rl -- ~/Desktop/*.(png|jpg|jpeg)(NDom) 2>/dev/null | head -1)
     [[ -z "$src" ]] && { echo "no image on ~/Desktop"; return 1; }
   fi
   [[ -f "$src" ]] || { echo "no such file: $src"; return 1; }
-  # spaces break path detection when pasted (macOS shots also use U+202F), so flatten
-  dest="/Users/michaelkang/Desktop/from-mbp/${${src:t}//[^A-Za-z0-9._-]/_}"
   local ssh_opts=(-o IdentitiesOnly=yes -i ~/.ssh/id_ed25519
-                  -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15)
-  local host=100.122.37.52
-  ssh "${ssh_opts[@]}" michaelkang@$host 'mkdir -p ~/Desktop/from-mbp' || return 1
-  scp "${ssh_opts[@]}" "$src" "michaelkang@$host:$dest" >/dev/null || return 1
+                  -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15 ${=_remote_ssh_extra[$target]})
+  # ask the remote for the absolute dir: home is /Users/<u> on the minis, /home/<u> on linux
+  dir=$(ssh "${ssh_opts[@]}" "$target" 'mkdir -p ~/Desktop/from-mbp && cd ~/Desktop/from-mbp && pwd') || return 1
+  [[ "$dir" == /* ]] || { echo "could not resolve the remote dir on $name: $dir"; return 1; }
+  # spaces break path detection when pasted (macOS shots also use U+202F), so flatten
+  dest="$dir/${${src:t}//[^A-Za-z0-9._-]/_}"
+  scp "${ssh_opts[@]}" "$src" "$target:$dest" >/dev/null || return 1
   print -rn -- "$dest" | pbcopy
-  echo "sent ${src:t} → mini1"
+  echo "sent ${src:t} → $name"
   echo "path copied to clipboard: $dest"
 }
-
-# same as mini1send, for mini2
-mini2send() {
-  local src="$1" dest
-  if [[ -z "$src" ]]; then
-    src=$(print -rl -- ~/Desktop/*.(png|jpg|jpeg)(NDom) 2>/dev/null | head -1)
-    [[ -z "$src" ]] && { echo "no image on ~/Desktop"; return 1; }
-  fi
-  [[ -f "$src" ]] || { echo "no such file: $src"; return 1; }
-  # spaces break path detection when pasted (macOS shots also use U+202F), so flatten
-  dest="/Users/josephjun/Desktop/from-mbp/${${src:t}//[^A-Za-z0-9._-]/_}"
-  local ssh_opts=(-o IdentitiesOnly=yes -i ~/.ssh/id_ed25519
-                  -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=15)
-  local host=100.119.210.87
-  ssh "${ssh_opts[@]}" josephjun@$host 'mkdir -p ~/Desktop/from-mbp' || return 1
-  scp "${ssh_opts[@]}" "$src" "josephjun@$host:$dest" >/dev/null || return 1
-  print -rn -- "$dest" | pbcopy
-  echo "sent ${src:t} → mini2"
-  echo "path copied to clipboard: $dest"
-}
+mini1send()    { _remote_send mini1 michaelkang@100.122.37.52 "$@" }
+mini2send()    { _remote_send mini2 josephjun@100.119.210.87 "$@" }
+thinkpadsend() { _remote_send thinkpad joseph@100.120.144.81 "$@" }
 
 export EDITOR='nvim'
 
