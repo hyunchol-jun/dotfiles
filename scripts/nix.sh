@@ -18,6 +18,7 @@ PACKAGES=(
   lazygit
   yazi
   mosh
+  netcat-openbsd  # nc, used by bin/dev-up to wait for ports
   typescript-language-server
 )
 

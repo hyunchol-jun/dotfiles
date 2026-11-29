@@ -52,7 +52,9 @@ else
 fi
 
 # npm global packages
-NPM_GLOBALS=(typescript prettier pnpm tsx)
+# pnpm is held at 10: the stack repo pins 10.x, and pnpm 12 fails its install
+# (ERR_PNPM_IGNORED_BUILDS on the unapproved build scripts).
+NPM_GLOBALS=(typescript prettier pnpm@10 tsx)
 missing=()
 for pkg in "${NPM_GLOBALS[@]}"; do
   if ! npm ls -g "$pkg" &>/dev/null; then
