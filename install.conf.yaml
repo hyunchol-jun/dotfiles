@@ -31,13 +31,19 @@
       if: '[ "$(uname -s)" = Darwin ]'
     ~/.claude/workflows: .claude/workflows
     ~/.claude/statusline-command.sh: .claude/statusline-command.sh
-    ~/.claude/CLAUDE.md: .claude/CLAUDE.md
+    # Global instruction files stay off a shared machine that manages its own
+    # (the GCP dev box writes its house rules to ~/.claude/CLAUDE.md).
+    ~/.claude/CLAUDE.md:
+      path: .claude/CLAUDE.md
+      if: '! grep -q devbox-managed ~/.claude/CLAUDE.md 2>/dev/null'
     ~/.claude/ntfy-notify.sh: .claude/ntfy-notify.sh
     ~/.claude/agent-state.sh: .claude/agent-state.sh
     ~/.claude/output-styles: .claude/output-styles
     ~/.claude/mods: .claude/mods
     ~/.codex/notify.sh: .codex/notify.sh
-    ~/.codex/AGENTS.md: .codex/AGENTS.md
+    ~/.codex/AGENTS.md:
+      path: .codex/AGENTS.md
+      if: '! grep -q devbox-managed ~/.claude/CLAUDE.md 2>/dev/null'
 
 # Linux: link each tool into the existing ~/.config, and each skill into the
 # existing skill dirs (Omarchy ships its own skills there as symlinks). A
@@ -84,4 +90,5 @@
     - [git submodule update --init --recursive, Installing submodules]
     - [sh scripts/codex-appserver-setup.sh, Codex app-server agent (any Mac with codex)]
     - [sh scripts/link-codex-skills.sh, Linking agent skills into Codex]
+    - [sh scripts/shared-machine-prune.sh, Dropping skills that do not apply on a shared machine]
     - [sh scripts/hypr-setup.sh, Hooking personal settings into Hyprland (Omarchy only)]

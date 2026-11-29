@@ -5,6 +5,12 @@
 
 set -eu
 
+# No Codex skills on a shared machine that manages its own instructions (the
+# GCP dev box); see scripts/shared-machine-prune.sh.
+if grep -q devbox-managed "$HOME/.claude/CLAUDE.md" 2>/dev/null; then
+  exit 0
+fi
+
 SRC="$HOME/.claude/skills"
 DST="$HOME/.codex/skills"
 mkdir -p "$DST"

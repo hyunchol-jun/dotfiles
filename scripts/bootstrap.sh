@@ -22,6 +22,10 @@ case "$(uname -s)" in
     if [ -f /etc/arch-release ]; then
       echo "==> Arch Linux detected"
       "$DOTFILES_DIR/scripts/arch.sh"
+    elif command -v nix &>/dev/null; then
+      echo "==> Linux with Nix detected (no sudo)"
+      "$DOTFILES_DIR/scripts/nix.sh"
+      export PATH="$HOME/.nix-profile/bin:$PATH"
     else
       echo "Unsupported Linux distro"
       exit 1
@@ -37,8 +41,10 @@ esac
 echo "==> Running Dotbot..."
 "$DOTFILES_DIR/install"
 
-# mise runtimes
-if mise ls --missing | grep -q .; then
+# mise runtimes (a machine without mise uses its own node, e.g. the Nix box)
+if ! command -v mise &>/dev/null; then
+  echo "==> Skipping mise runtimes (mise not installed)"
+elif mise ls --missing | grep -q .; then
   echo "==> Installing mise runtimes..."
   mise install
 else
