@@ -32,6 +32,7 @@ sudo pacman -S --needed --noconfirm \
   jq \
   mosh \
   zoxide \
+  swayidle \
   tailscale \
   yazi \
   rclone \

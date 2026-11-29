@@ -336,6 +336,21 @@ end
 o.personal.power_poll = hl.timer(sync_power, { timeout = 5000, type = "repeat" })
 sync_power()
 
+-- Screen off after an hour idle ----------------------------------------------
+--
+-- Omarchy's own idle timers (screensaver, then lock) are switched off on mains
+-- above, so a plugged-in machine would otherwise keep its screen lit forever.
+-- This is separate from them: after an hour without input the display turns
+-- off, on mains or battery, and any input turns it back on. No lock and no
+-- suspend, so the machine stays reachable over ssh. swayidle honours the idle
+-- inhibitors apps set (a playing video keeps the screen on).
+-- Runs on every config load, so it replaces its own earlier instance.
+hl.exec_cmd(
+  "command -v swayidle >/dev/null && { pkill -x swayidle; "
+    .. "exec swayidle -w timeout 3600 'omarchy-brightness-display --no-osd off' "
+    .. "resume 'omarchy-brightness-display --no-osd on'; }"
+)
+
 -- Window placement, after the Raycast shortcuts on the Mac --------------------
 --
 --   Alt+H/J/K/L        left / bottom / top / right half
