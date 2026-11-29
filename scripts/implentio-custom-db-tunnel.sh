@@ -306,8 +306,14 @@ echo "Username: $USERNAME" >&2
 echo "Password: $PASSWORD" >&2
 echo "URL: $DBURL" >&2
 echo "" >&2
-echo $DBURL | pbcopy
-echo "DB URL copied to clipboard"
+# Clipboard: macOS, Wayland, or skipped on a machine with neither (a remote box).
+if command -v pbcopy >/dev/null 2>&1; then
+  echo "$DBURL" | pbcopy
+  echo "DB URL copied to clipboard"
+elif command -v wl-copy >/dev/null 2>&1 && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  echo "$DBURL" | wl-copy
+  echo "DB URL copied to clipboard"
+fi
 echo "" >&2
 
 echo "Running a tunnel on localhost:$LOCAL_PORT to $SELECTED_DB_TYPE database $SELECTED_DB_NAME.$SELECTED_DB_NAMESPACE via $SERVICE:$SERVICE_PORT!" >&2

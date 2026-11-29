@@ -174,6 +174,11 @@ PROD_CONTEXT=production-primary
 DEV_ROLE=Superuser   # Superuser | Admin | Reader (dbt-rw uses Superuser, dbt-r Reader)
 PROD_ROLE=Superuser
 TUNNEL_PORT=9001
+# Ports, for a shared machine that assigns you a range. Unset = the defaults
+# of the repo (api-v2 3002 from its .env, app-v3 3001, redis 6379).
+#API_PORT=
+#APP_V3_PORT=
+#REDIS_PORT=
 EOF
   for env in dev prod; do
     cat > "$CONFIG_DIR/profiles/$env/api-v2.env" <<EOF
@@ -284,6 +289,40 @@ else
   echo "profile: $PROFILE is empty — leaving api-v2/.env untouched"
 fi
 
+# ------------------------------------------------------------------ ports ---
+# Optional per-machine ports from the config file (see its comments). The API
+# and redis ports go into api-v2/.env; the UI port is passed to its dev server.
+set_env_var() {  # $1 = file, $2 = key, $3 = value: replace the active line or append
+  python3 - "$@" <<'PY'
+import re, sys
+path, key, value = sys.argv[1:4]
+lines, done = open(path).read().splitlines(), False
+for i, line in enumerate(lines):
+    if re.match(re.escape(key) + '=', line):
+        lines[i], done = f'{key}={value}', True
+if not done:
+    lines.append(f'{key}={value}')
+open(path, 'w').write('\n'.join(lines) + '\n')
+PY
+}
+if [[ -n "${API_PORT:-}" ]]; then
+  set_env_var "$API_DIR/.env" PORT "$API_PORT"
+  echo "ports: api-v2 on $API_PORT"
+fi
+if [[ -n "${REDIS_PORT:-}" ]]; then
+  set_env_var "$API_DIR/.env" REDIS_PORT "$REDIS_PORT"
+  echo "ports: redis on $REDIS_PORT"
+fi
+
+ui_cmd() {  # $1 = UI dir: the command that starts its dev server
+  if [[ "$1" == */app-v3 && -n "${APP_V3_PORT:-}" ]]; then
+    # the package script hardcodes --port 3001, so call vite directly
+    echo "pnpm exec vite --port $APP_V3_PORT"
+  else
+    echo "pnpm run dev"
+  fi
+}
+
 # ------------------------------------------------------------------- tmux ---
 if nc -z localhost "$TUNNEL_PORT" 2>/dev/null; then
   # A tunnel is already running (started by hand or by a previous dev-up whose
@@ -300,7 +339,7 @@ if nc -z localhost "$TUNNEL_PORT" 2>/dev/null; then
   for dir in ${UI_DIRS[@]+"${UI_DIRS[@]}"}; do
     tmux split-window -h -t "$WINDOW.$pane" -c "$ROOT/$dir"
     pane=$((pane + 1))
-    tmux send-keys -t "$WINDOW.$pane" "pnpm run dev" C-m
+    tmux send-keys -t "$WINDOW.$pane" "$(ui_cmd "$dir")" C-m
   done
   tmux select-pane -t "$WINDOW.0"
 else
@@ -318,7 +357,7 @@ else
   for dir in ${UI_DIRS[@]+"${UI_DIRS[@]}"}; do
     tmux split-window -v -t "$WINDOW.$pane" -c "$ROOT/$dir"
     pane=$((pane + 1))
-    tmux send-keys -t "$WINDOW.$pane" "pnpm run dev" C-m
+    tmux send-keys -t "$WINDOW.$pane" "$(ui_cmd "$dir")" C-m
   done
   tmux select-pane -t "$WINDOW.0"
 fi
