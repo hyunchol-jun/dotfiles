@@ -22,7 +22,7 @@ zstyle ':vcs_info:git:*' formats ' %F{yellow}%b%u%c%f'
 setopt PROMPT_SUBST
 PROMPT='%F{blue}%~%f${vcs_info_msg_0_} %F{magenta}❯%f '
 
-eval "$(zoxide init zsh)"
+command -v zoxide >/dev/null && eval "$(zoxide init zsh)"
 
 # Vim functionality enabled
 bindkey -v
@@ -172,6 +172,11 @@ alias thinkpad='_remote_mosh thinkpad joseph@100.120.144.81 /usr/bin new -A -s m
 alias mini1ssh='_remote_ssh michaelkang@100.122.37.52'
 alias mini2ssh='_remote_ssh josephjun@100.119.210.87'
 alias thinkpadssh='_remote_ssh joseph@100.120.144.81 /usr/bin new -A -s main'
+# gcp1: the shared GCP dev box (Youssef's tailnet, shared in). ssh only, no mosh:
+# his tailnet policy lets through tcp 22 and nothing else, so mosh's UDP never
+# arrives. login is Tailscale SSH (no key; the -i the helper passes is ignored).
+# tmux comes from the Nix profile there: the system one (3.3a) is too old for tmux.conf.
+alias gcp1='_remote_ssh jjun@100.66.221.18 /home/jjun/.nix-profile/bin new -A -s main'
 
 # Codex TUI attached to the local codex app-server (computer use works there,
 # unlike a plain `codex` session). Run ON a mini, inside its tmux; the server
@@ -229,6 +234,12 @@ _remote_fwd() {  # $1 = short name, $2 = user@host, $3.. = port specs
 mini1fwd()    { _remote_fwd mini1 michaelkang@100.122.37.52 "$@" }
 mini2fwd()    { _remote_fwd mini2 josephjun@100.119.210.87 "$@" }
 thinkpadfwd() { _remote_fwd thinkpad joseph@100.120.144.81 "$@" }
+# gcp1 dev servers must bind 41000-41999 (shared box), so the default maps the
+# usual local ports onto the first three of that range.
+gcp1fwd() {
+  (( $# )) || set -- 3000:41000 3001:41001 3002:41002
+  _remote_fwd gcp1 jjun@100.66.221.18 "$@"
+}
 
 # copy a file (default: newest Desktop screenshot) to a remote box and put the
 # remote path on this machine's clipboard, so you can cmd-v it into that box's
@@ -257,16 +268,17 @@ _remote_send() {  # $1 = short name, $2 = user@host, [$3 = file]
 mini1send()    { _remote_send mini1 michaelkang@100.122.37.52 "$@" }
 mini2send()    { _remote_send mini2 josephjun@100.119.210.87 "$@" }
 thinkpadsend() { _remote_send thinkpad joseph@100.120.144.81 "$@" }
+gcp1send()     { _remote_send gcp1 jjun@100.66.221.18 "$@" }
 
 export EDITOR='nvim'
 
 export SOPS_AGE_KEY_FILE=~/Implentio/implentio-local-dev-key.txt
 
-# mise (runtime version manager)
-eval "$(mise activate zsh)"
+# mise (runtime version manager); absent on the Nix dev box, which has its own node
+command -v mise >/dev/null && eval "$(mise activate zsh)"
 
 # For direnv to work properly it needs to be hooked into the shell.
-eval "$(direnv hook zsh)"
+command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 
 # Load file storing api keys for things like AI
 if [[ -f ~/.api_keys ]]; then
@@ -285,29 +297,23 @@ elif command -v fzf >/dev/null; then
   eval "$(fzf --zsh 2>/dev/null)"
 fi
 
-# zsh-autosuggestions (cross-platform)
-if [[ -f "$BREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]]; then
-  source "$BREW_PREFIX/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
-elif [[ -f /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; then
-  source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
-fi
+# zsh plugins: Homebrew on macOS, pacman on Arch, the Nix profile elsewhere
+_zsh_plugin() {  # $1 = plugin name
+  local dir
+  for dir in "$BREW_PREFIX/share" /usr/share/zsh/plugins "$HOME/.nix-profile/share"; do
+    [[ -f "$dir/$1/$1.zsh" ]] && { source "$dir/$1/$1.zsh"; return }
+  done
+}
+
+_zsh_plugin zsh-autosuggestions
 bindkey '^y' autosuggest-accept
 
-# zsh-history-substring-search
-if [[ -f "$BREW_PREFIX/share/zsh-history-substring-search/zsh-history-substring-search.zsh" ]]; then
-  source "$BREW_PREFIX/share/zsh-history-substring-search/zsh-history-substring-search.zsh"
-elif [[ -f /usr/share/zsh/plugins/zsh-history-substring-search/zsh-history-substring-search.zsh ]]; then
-  source /usr/share/zsh/plugins/zsh-history-substring-search/zsh-history-substring-search.zsh
-fi
+_zsh_plugin zsh-history-substring-search
 bindkey '^[[A' history-substring-search-up
 bindkey '^[[B' history-substring-search-down
 
 # zsh-syntax-highlighting (must be sourced last)
-if [[ -f "$BREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
-  source "$BREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
-elif [[ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
-  source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-fi
+_zsh_plugin zsh-syntax-highlighting
 
 # OpenRouter key for the walkthrough-video TTS skill.
 # Read from the git-ignored stack .env rather than hardcoded — this repo is pushed to GitHub.
