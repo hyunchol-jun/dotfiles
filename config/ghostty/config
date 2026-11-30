@@ -14,3 +14,5 @@ window-save-state = always
 copy-on-select = clipboard
 cursor-style-blink = false
 confirm-close-surface = false
+# off: secure input kills global hotkeys (Hex dictation) while Ghostty holds it
+macos-auto-secure-input = false
