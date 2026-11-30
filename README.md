@@ -73,7 +73,7 @@ Bootstrap installs them. To add one later, press `prefix + I` inside tmux.
 
 Bootstrap installs Hex. Open it once, grant the microphone and accessibility
 permissions, then run `scripts/hex.sh`: it downloads the English and Korean
-speech models and applies the settings and vocabulary in `hex/` (Option+Space
+speech models and applies the settings and vocabulary in `hex/` (Shift+Space
 starts and stops a dictation). Re-run it after editing anything in `hex/`.
 
 ### Dropbox via rclone NFS

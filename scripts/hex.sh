@@ -53,4 +53,4 @@ jq -r '.[] | [.term, (.sounds_like | join(","))] | @tsv' "$HEX_DIR/vocabulary.js
     fi
   done
 
-echo "==> Hex ready: Option+Space starts and stops a dictation"
+echo "==> Hex ready: Shift+Space starts and stops a dictation"
