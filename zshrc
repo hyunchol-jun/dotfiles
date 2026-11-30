@@ -43,7 +43,7 @@ alias ccc="claude --dangerously-skip-permissions --chrome"  # UI testing: Claude
 alias ccfh="claude --dangerously-skip-permissions --model fable --effort high"
 alias ccfm="claude --dangerously-skip-permissions --model fable --effort medium"
 alias ccox="claude --dangerously-skip-permissions --model opus --effort xhigh"
-alias ccom="claude --dangerously-skip-permissions --model opus --effort max"
+alias ccom="claude --dangerously-skip-permissions --model opus --effort medium"
 alias cx="codex --yolo"
 
 # AWS SSO login without opening a browser: prints a URL + code to complete
