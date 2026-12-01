@@ -25,6 +25,7 @@
     ~/bin/wt: bin/wt
     ~/bin/tmux-split: bin/tmux-split
     ~/bin/nav: bin/nav
+    ~/bin/aws-login-link: bin/aws-login-link
     ~/.claude/commands: .claude/commands
     ~/.claude/skills:
       path: .agents/skills

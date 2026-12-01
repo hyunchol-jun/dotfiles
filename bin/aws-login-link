@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# AWS SSO login that never needs a browser on the machine being logged in:
+# it prints a link to approve from any device (phone included).
+#
+#   aws-login-link [-H host] [-f] <profile>   start a login, print its link
+#   aws-login-link [-H host] --wait <profile> block until that login finishes
+#   aws-login-link [-H host] --list           profiles available
+#
+# host: mini1 | mini2 | thinkpad | gcp1 | any ssh target. The script pipes
+# itself over ssh, so the remote machine needs no copy of it.
+#
+# stdout: "link <url>" then "code <code>" | "logged-in <arn>" | a profile per line.
+set -u
+
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+host="" mode="start" force=0 profile=""
+while (( $# )); do
+  case "$1" in
+    -H|--host) host="${2:-}"; shift 2 || usage ;;
+    -f|--force) force=1; shift ;;
+    --wait) mode="wait"; shift ;;
+    --list) mode="list"; shift ;;
+    -h|--help) usage ;;
+    -*) echo "unknown option: $1" >&2; usage ;;
+    *) profile="$1"; shift ;;
+  esac
+done
+[[ "$mode" == "list" || -n "$profile" ]] || usage
+
+if [[ -n "$host" ]]; then
+  # Mirrors the machine aliases in zshrc; ~/.ssh/config is not synced, so
+  # the addresses are repeated here.
+  case "$host" in
+    mini1)    target=(michaelkang@100.122.37.52) ;;
+    mini2)    target=(josephjun@100.119.210.87) ;;
+    thinkpad) target=(-o HostKeyAlias=thinkpad-omarchy joseph@100.120.144.81) ;;
+    gcp1)     target=(jjun@100.66.221.18) ;;
+    *)        target=("$host") ;;
+  esac
+  args=()
+  [[ "$mode" == "wait" ]] && args+=(--wait)
+  [[ "$mode" == "list" ]] && args+=(--list)
+  (( force )) && args+=(-f)
+  [[ -n "$profile" ]] && args+=("$profile")
+  exec ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
+    -o ConnectTimeout=15 "${target[@]}" bash -s -- "${args[@]}" < "$0"
+fi
+
+# A non-interactive ssh shell has none of these on PATH.
+export PATH="$PATH:/opt/homebrew/bin:$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin"
+
+stack="$HOME/Implentio/stack/main"
+config="${AWS_CONFIG_FILE:-$HOME/.aws/config}"
+grep -q '^\[profile ' "$config" 2>/dev/null || config="$stack/.aws/config"
+[[ -f "$config" ]] || { echo "no AWS config with profiles found" >&2; exit 1; }
+export AWS_CONFIG_FILE="$config"
+
+if [[ "$mode" == "list" ]]; then
+  sed -n 's/^\[profile \(.*\)\]/\1/p' "$config"
+  exit 0
+fi
+grep -q "^\[profile $profile\]" "$config" \
+  || { echo "no profile '$profile' in $config (try --list)" >&2; exit 1; }
+
+# Some machines only have the aws CLI inside the stack repo's dev shell.
+if command -v aws >/dev/null 2>&1; then
+  run=(aws)
+elif command -v direnv >/dev/null 2>&1 && [[ -d "$stack" ]]; then
+  run=(direnv exec "$stack" aws)
+else
+  echo "no aws CLI on this machine" >&2; exit 1
+fi
+
+state="${XDG_CACHE_HOME:-$HOME/.cache}/aws-login-link"
+mkdir -p "$state"
+log="$state/$profile.log" pidfile="$state/$profile.pid"
+
+identity() { "${run[@]}" sts get-caller-identity --profile "$profile" --query Arn --output text 2>/dev/null; }
+pending() { [[ -f "$pidfile" ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null; }
+
+if [[ "$mode" == "wait" ]]; then
+  # The device code is good for about ten minutes.
+  for _ in $(seq 1 330); do pending || break; sleep 2; done
+  if arn=$(identity); then echo "logged-in $arn"; exit 0; fi
+  pending && echo "still waiting for approval" >&2 || { echo "login did not complete:" >&2; tail -5 "$log" >&2; }
+  exit 1
+fi
+
+if (( ! force )) && arn=$(identity); then
+  echo "logged-in $arn"
+  exit 0
+fi
+
+pending && kill "$(cat "$pidfile")" 2>/dev/null
+
+# --use-device-code exists only from CLI 2.22.0; before that the device-code
+# flow is the default and --no-browser alone is enough.
+ver=$("${run[@]}" --version 2>&1 | sed -n 's|^aws-cli/\([0-9]*\)\.\([0-9]*\).*|\1 \2|p')
+read -r major minor <<< "${ver:-2 0}"
+flags=(--no-browser)
+(( major > 2 || (major == 2 && minor >= 22) )) && flags+=(--use-device-code)
+
+: > "$log"
+nohup "${run[@]}" sso login --profile "$profile" "${flags[@]}" > "$log" 2>&1 < /dev/null &
+echo $! > "$pidfile"
+
+for _ in $(seq 1 60); do
+  # The CLI prints two links; the one after "autofill" carries the code.
+  url=$(awk '/autofill/ { getline; print; exit }' "$log" | grep -o 'https://[^[:space:]]*')
+  if [[ -n "$url" ]]; then
+    echo "link $url"
+    code=$(awk '/enter the code/ { while ((getline line) > 0) if (line != "") { print line; exit } }' "$log")
+    [[ -n "$code" ]] && echo "code $code"
+    exit 0
+  fi
+  pending || break
+  sleep 1
+done
+echo "no login link appeared:" >&2
+cat "$log" >&2
+exit 1

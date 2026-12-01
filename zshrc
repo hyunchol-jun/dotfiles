@@ -46,33 +46,24 @@ alias ccox="claude --dangerously-skip-permissions --model opus --effort xhigh"
 alias ccom="claude --dangerously-skip-permissions --model opus --effort medium"
 alias cx="codex --yolo"
 
-# AWS SSO login without opening a browser: prints a URL + code to complete
-# on any machine (open it in an incognito window to use different credentials).
-# Same as the stack repo's `login` wrapper, plus --use-device-code.
+# AWS SSO login without opening a browser: prints a link to approve on any
+# device. The flow itself lives in bin/aws-login-link (agents use it through
+# the aws-login skill); this adds the fzf profile picker for typing by hand.
 aws-login-headless() {
-    local config="${AWS_CONFIG_FILE:-$HOME/.aws/config}"
-    # No profiles in the personal config → fall back to the stack repo's
-    if ! grep -q '^\[profile ' "$config" 2>/dev/null; then
-        config="$HOME/Implentio/stack/main/.aws/config"
-    fi
-    local profile
-    profile=$(grep profile "$config" | sed 's/^\[profile \(.*\)\]/\1/' | fzf)
+    local profile="${1:-$(aws-login-link --list | fzf)}"
     if [ -z "$profile" ]; then
         echo "No profile selected"
         return 1
     fi
-    # --use-device-code exists only from CLI 2.22.0; before that, device code
-    # is the default flow and --no-browser stops the browser from opening.
-    autoload -Uz is-at-least
-    local ver="${$(aws --version 2>&1)#aws-cli/}"
-    local flag="--no-browser"
-    is-at-least 2.22.0 "${ver%% *}" && flag="--use-device-code"
     # The browser that opens the link decides the account: an existing AWS
     # session cookie silently completes the login as that user.
     echo ">>> Open the link below in a PRIVATE/incognito window (or a browser"
     echo ">>> profile signed in as this machine's AWS account), or you'll be"
     echo ">>> logged in as whatever account that browser already has a session for."
-    aws --profile "$profile" sso login "$flag"
+    local out
+    out=$(aws-login-link "$profile") || return 1
+    echo "$out"
+    [[ "$out" == logged-in* ]] || aws-login-link --wait "$profile"
 }
 
 alias pgstart='~/dotfiles/postgres-external-scripts/pg-toggle.sh start'
