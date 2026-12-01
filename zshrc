@@ -55,15 +55,16 @@ aws-login-headless() {
         echo "No profile selected"
         return 1
     fi
-    # The browser that opens the link decides the account: an existing AWS
-    # session cookie silently completes the login as that user.
-    echo ">>> Open the link below in a PRIVATE/incognito window (or a browser"
-    echo ">>> profile signed in as this machine's AWS account), or you'll be"
-    echo ">>> logged in as whatever account that browser already has a session for."
     local out
     out=$(aws-login-link "$profile") || return 1
     echo "$out"
-    [[ "$out" == logged-in* ]] || aws-login-link --wait "$profile"
+    [[ "$out" == logged-in* ]] && return 0
+    # The browser that opens the link decides the account: an existing AWS
+    # session cookie silently completes the login as that user.
+    local who; who=$(sed -n 's/^user //p' <<< "$out")
+    echo ">>> Approve it in the browser signed in as ${who:-you}; any other"
+    echo ">>> browser logs this machine in as whoever it has a session for."
+    aws-login-link --wait "$profile"
 }
 
 alias pgstart='~/dotfiles/postgres-external-scripts/pg-toggle.sh start'
