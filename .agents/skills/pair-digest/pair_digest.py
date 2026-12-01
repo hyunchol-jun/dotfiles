@@ -24,12 +24,14 @@ OWNER_COL = "person"
 DEV_COL = "multiple_person_mm3hf5qt"
 PROD_PIN_FILE = "environments/production/us-west-2/implentio_api/version.yaml"
 
-# Monday display name -> (initial, GitHub login)
+# Monday display name -> (initial, GitHub login); the digest lists people in this order.
 PEOPLE = {
-    "Joseph Jun": ("J", "joseph-hc-jun"),
     "Michael Kang": ("M", "mike-kang-implentio"),
+    "Joseph Jun": ("J", "joseph-hc-jun"),
 }
 LOGIN_INITIAL = {login: initial for initial, login in PEOPLE.values()}
+# Initials whose NOT STARTED section is left out: their Dev Ready backlog is not news for the channel.
+HIDE_NOT_STARTED = {"M"}
 
 # The board spells it "In Prodcution"; match the board, not the dictionary.
 S_READY, S_PROGRESS, S_DONE, S_PROD = "Dev Ready", "Dev In Progress", "Dev Done", "In Prodcution"
@@ -89,8 +91,7 @@ def fetch_tickets(token: str) -> list[dict]:
         cv = {c["id"]: (c["text"] or "") for c in it["column_values"]}
         names = cv[OWNER_COL] or cv[DEV_COL]
         owners = [PEOPLE[n][0] for n in PEOPLE if n in names]
-        if not owners:
-            continue
+        # Unowned tickets are kept so a PR can still link to one; it is then shown under the PR's author.
         tickets.append(
             {
                 "id": it["id"],
@@ -103,6 +104,24 @@ def fetch_tickets(token: str) -> list[dict]:
             }
         )
     return tickets
+
+
+def status_changes_since(token: str, since: dt.datetime) -> dict[str, str]:
+    """Item id -> the status it was last set to on the board since `since`."""
+    frm = since.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    data = monday(
+        f'{{ boards(ids:[{BOARD_ID}]) {{ activity_logs(from:"{frm}", column_ids:["{STATUS_COL}"], limit:500) '
+        "{ event created_at data } } }",
+        token,
+    )
+    changes: dict[str, tuple[int, str]] = {}
+    for log in data["boards"][0]["activity_logs"]:
+        d = json.loads(log["data"])
+        label = ((d.get("value") or {}).get("label") or {}).get("text")
+        item, at = str(d.get("pulse_id") or ""), int(log["created_at"])
+        if item and label and (item not in changes or at > changes[item][0]):
+            changes[item] = (at, label)
+    return {k: v[1] for k, v in changes.items()}
 
 
 def gh_prs(login: str, state: str, limit: int) -> list[dict]:
@@ -180,7 +199,7 @@ def pr_phase(pr: dict) -> str:
 
 def pr_label(pr: dict, now: dt.datetime) -> str:
     phase = pr_phase(pr)
-    bits = [f'<{pr["url"]}|#{pr["number"]}> {pr["who"]}']
+    bits = [f'<{pr["url"]}|#{pr["number"]}>']
     if phase == "draft":
         bits.append("draft")
     if phase in ("draft", "ready"):
@@ -226,53 +245,69 @@ def mismatch(t: dict, bucket: str) -> str:
     return f"  :warning: Monday: {s or 'no status'}" if wrong else ""
 
 
-def build(tickets: list[dict], orphans: list[dict], now: dt.datetime) -> str:
+SECTIONS = (
+    ("done", "DONE TODAY"),
+    ("ready", "READY TO SHIP"),
+    ("progress", "IN PROGRESS"),
+    ("todo", "NOT STARTED"),
+    ("merged", "MERGED, NOT IN PROD"),
+    ("loose", "NO TICKET"),
+)
+
+
+def person_lines(who: str, tickets: list[dict], orphans: list[dict], done_today: dict[str, str], now: dt.datetime):
     order = {"draft": 0, "ready": 1, "merged": 2, "prod": 3}
-    buckets: dict[str, list[str]] = {"ready": [], "progress": [], "todo": [], "merged": []}
+    out: dict[str, list[str]] = {k: [] for k, _ in SECTIONS}
     for t in sorted(tickets, key=lambda t: (t["codes"][:1], t["name"])):
+        authors = {p["who"] for p in t["prs"]}
+        if who not in (t["owners"] or authors):
+            continue
+        label = f'<{t["url"]}|{t["codes"][0]}> {short_name(t)}' if t["codes"] else f'<{t["url"]}|{short_name(t)}>'
+        if done_today.get(t["id"]) in FINISHED:
+            out["done"].append(f"• {label} — {done_today[t['id']].replace(S_PROD, 'In Production')}")
+            continue
         b = ticket_bucket(t)
         if not b:
             continue
-        code = t["codes"][0] if t["codes"] else "ticket"
         prs = sorted(t["prs"], key=lambda p: (order[pr_phase(p)], p["number"]))
         shown = [p for p in prs if pr_phase(p) != "prod"]
         tail = " — " + " · ".join(pr_label(p, now) for p in shown) if shown else ""
         if b in ("progress", "todo") and not t["prs"] and t["status"] not in NOT_STARTED:
             tail = f" — {t['status']}, no PR"
-        buckets[b].append(f'• <{t["url"]}|{code}> {short_name(t)} ({"/".join(t["owners"])}){tail}{mismatch(t, b)}')
+        flag = mismatch(t, b) or ("" if t["owners"] else "  :warning: Monday: no owner")
+        out[b].append(f"• {label}{tail}{flag}")
 
-    loose = {"ready": [], "progress": [], "merged": []}
+    names = {"ready": "ready", "progress": "in progress", "merged": "merged, not in prod"}
     for p in sorted(orphans, key=lambda p: p["number"]):
         phase = pr_phase(p)
-        if phase == "prod":
+        if p["who"] != who or phase == "prod":
             continue
         key = {"draft": "progress", "ready": "ready", "merged": "merged"}[phase]
         title = p["title"] if len(p["title"]) <= 60 else p["title"][:59].rstrip() + "…"
-        loose[key].append(f"• {pr_label(p, now)} {title}")
+        out["loose"].append(f"• {pr_label(p, now)} {title} — {names[key]}")
+    return out
 
-    n = {k: len(buckets[k]) + len(loose.get(k, [])) for k in buckets}
-    head = (
-        f'*{now.astimezone().strftime("%a %b %-d")}* — {n["ready"]} ready · {n["progress"]} in progress · '
-        f'{n["todo"]} not started · {n["merged"]} merged, not in prod'
-    )
-    out = [head]
-    for key, title in (
-        ("ready", "READY TO SHIP"),
-        ("progress", "IN PROGRESS"),
-        ("todo", "NOT STARTED"),
-        ("merged", "MERGED, NOT IN PROD"),
-    ):
-        if buckets[key]:
-            out += ["", f"*{title}*", *buckets[key]]
-    flat = [(k, line) for k in ("ready", "progress", "merged") for line in loose[k]]
-    if flat:
-        names = {"ready": "ready", "progress": "in progress", "merged": "merged, not in prod"}
-        out += ["", "*NO TICKET*", *[f"{line} — {names[k]}" for k, line in flat]]
 
-    waiting = [t for t in tickets if t["status"] == S_DONE]
-    if waiting:
-        per = " · ".join(f"{i} {sum(i in t['owners'] for t in waiting)}" for i in sorted(LOGIN_INITIAL.values()))
-        out += ["", f"_Dev Done on Monday, not yet marked In Production: {len(waiting)} ({per})_"]
+def build(tickets: list[dict], orphans: list[dict], done_today: dict[str, str], now: dt.datetime) -> str:
+    out = [f'*{now.astimezone().strftime("%a %b %-d")}*']
+    for full, (initial, _) in PEOPLE.items():
+        lines = person_lines(initial, tickets, orphans, done_today, now)
+        if initial in HIDE_NOT_STARTED:
+            lines["todo"] = []
+        n = {k: len(v) for k, v in lines.items()}
+        waiting = sum(1 for t in tickets if t["status"] == S_DONE and initial in t["owners"])
+        out += [
+            "",
+            f"*{full.split()[0].upper()}* — {n['done']} done today · {n['ready']} ready · "
+            f"{n['progress']} in progress"
+            + ("" if initial in HIDE_NOT_STARTED else f" · {n['todo']} not started")
+            + f" · {n['merged']} merged, not in prod",
+        ]
+        for key, title in SECTIONS:
+            if lines[key]:
+                out += ["", f"_{title}_", *lines[key]]
+        if waiting:
+            out += ["", f"_{waiting} tickets are Dev Done on Monday, not yet marked In Production_"]
     return "\n".join(out)
 
 
@@ -306,7 +341,8 @@ def main() -> None:
         p["in_prod"] = in_prod(sha, pin) if p["state"] == "MERGED" else False
 
     orphans = link_prs(tickets, prs)
-    text = build(tickets, orphans, now)
+    midnight = now.astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+    text = build(tickets, orphans, status_changes_since(token, midnight), now)
     if pin is None:
         text += "\n_Prod pin unreadable: every merged PR is shown as not in prod._"
 
