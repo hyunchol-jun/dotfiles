@@ -1,25 +1,40 @@
-# aws-login-headless: logging in as the right account
+# AWS login by link: logging in as the right account
 
-`aws-login-headless` (defined in `zshrc`) runs `aws sso login` with the
-device-code flow on a headless machine (mini1/mini2) and prints a link you
-open in a browser on another machine.
+`aws-login-link` (in `bin/`) runs `aws sso login` with the device-code flow
+and prints a link to approve from any device. Agents use it through the
+`aws-login` skill; `aws-login-headless` (in `zshrc`) is the same thing with
+an fzf profile picker, for typing by hand.
+
+```sh
+aws-login-link production-superuser            # this machine
+aws-login-link -H mini2 production-superuser   # another machine, over ssh
+aws-login-link -H mini2 --wait production-superuser
+aws-login-link -H mini1 --logout development-reader
+```
 
 **The browser that opens the link decides the account, not the machine that
-ran the command.** If that browser already has an AWS session cookie, the
-login silently completes as that user — this is why opening a mini1 link on
-the MacBook used to log in as the MacBook's account.
+ran the command.** A browser that already has an AWS session completes the
+login as that user, silently.
 
-Two ways to get the right account:
+So each device keeps two browsers, one per AWS user:
 
-1. **Private window (quick):** open the link in an incognito/private window
-   and sign in with the target machine's account.
-2. **Dedicated browser profile (recommended if frequent):** create one
-   Chrome profile per AWS account (e.g. "AWS-mini1", "AWS-mini2"), keep each
-   signed in as its machine's account, and open device-code links in the
-   matching profile. To open a link directly in a profile from the terminal:
+| Device  | Me (every machine but mini1) | mini1's user (mkang@implentio.com) |
+| ------- | ---------------------------- | ---------------------------------- |
+| Phone   | Safari (the default browser) | Chrome                             |
+| MacBook | Chrome (the default browser) | Safari                             |
 
-   ```sh
-   open -na "Google Chrome" --args --profile-directory="Profile 2" "<url>"
-   ```
+The script routes the link:
 
-   (Find the profile directory name at `chrome://version` in that profile.)
+- **Phone:** a plain link opens Safari. For mini1 the script also prints a
+  `googlechromes://` link, which opens iOS Chrome.
+- **MacBook:** `--open` opens the approval page itself, in Safari for mini1
+  and in the default browser otherwise. A link in the terminal always opens
+  the default browser, so mini1's link is pasted into Safari when `--open`
+  was not used.
+
+mini1 is guarded: the script knows its user (keyed by the local account
+name, in `bin/aws-login-link`) and removes any session approved as someone
+else, exiting 3 with `wrong-user`. The other machines have no such check.
+
+An approval tab closed by accident can be reopened while the login is
+pending: the link stays valid for about ten minutes.
