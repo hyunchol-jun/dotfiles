@@ -2,31 +2,53 @@
 # AWS SSO login that never needs a browser on the machine being logged in:
 # it prints a link to approve from any device (phone included).
 #
-#   aws-login-link [-H host] [-f] <profile>   start a login, print its link
+#   aws-login-link [-H host] [-f] [--open] <profile>
+#                                             start a login, print its link
 #   aws-login-link [-H host] --wait <profile> block until that login finishes
+#   aws-login-link [-H host] --logout <profile> drop that profile's session
 #   aws-login-link [-H host] --list           profiles available
 #
 # host: mini1 | mini2 | thinkpad | gcp1 | any ssh target. The script pipes
 # itself over ssh, so the remote machine needs no copy of it.
 #
 # stdout: "link <url>" then "code <code>" | "logged-in <arn>" | a profile per line.
+# A machine that belongs to another AWS user also prints "user <email>" and
+# "chrome <url>" (the link for iOS Chrome, kept signed in as that user), and
+# refuses any other user: --wait removes such a session and exits 3.
+# --open (on a Mac the user is sitting at) also opens the link: in Safari,
+# kept signed in as that other user, or else in the default browser, which
+# is signed in as me. It then prints "opened <browser>".
 set -u
 
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
-host="" mode="start" force=0 profile=""
+host="" mode="start" force=0 profile="" open_it=0
 while (( $# )); do
   case "$1" in
     -H|--host) host="${2:-}"; shift 2 || usage ;;
     -f|--force) force=1; shift ;;
+    --open) open_it=1; shift ;;
     --wait) mode="wait"; shift ;;
     --list) mode="list"; shift ;;
+    --logout) mode="logout"; shift ;;
     -h|--help) usage ;;
     -*) echo "unknown option: $1" >&2; usage ;;
     *) profile="$1"; shift ;;
   esac
 done
 [[ "$mode" == "list" || -n "$profile" ]] || usage
+
+open_link() {  # stdin = this script's start output
+  local out url
+  out=$(cat)
+  url=$(sed -n 's/^link //p' <<< "$out")
+  [[ -n "$url" && "$(uname -s)" == Darwin ]] || return 0
+  if grep -q '^user ' <<< "$out"; then
+    open -a Safari "$url" && echo "opened safari"
+  else
+    open "$url" && echo "opened default-browser"
+  fi
+}
 
 if [[ -n "$host" ]]; then
   # Mirrors the machine aliases in zshrc; ~/.ssh/config is not synced, so
@@ -41,10 +63,16 @@ if [[ -n "$host" ]]; then
   args=()
   [[ "$mode" == "wait" ]] && args+=(--wait)
   [[ "$mode" == "list" ]] && args+=(--list)
+  [[ "$mode" == "logout" ]] && args+=(--logout)
   (( force )) && args+=(-f)
   [[ -n "$profile" ]] && args+=("$profile")
-  exec ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519" \
-    -o ConnectTimeout=15 "${target[@]}" bash -s -- "${args[@]}" < "$0"
+  remote=(ssh -o BatchMode=yes -o IdentitiesOnly=yes -i "$HOME/.ssh/id_ed25519"
+    -o ConnectTimeout=15 "${target[@]}" bash -s -- "${args[@]}")
+  (( open_it )) && [[ "$mode" == "start" ]] || exec "${remote[@]}" < "$0"
+  out=$("${remote[@]}" < "$0") || { rc=$?; printf '%s\n' "$out"; exit "$rc"; }
+  printf '%s\n' "$out"
+  open_link <<< "$out"
+  exit 0
 fi
 
 # A non-interactive ssh shell has none of these on PATH.
@@ -76,20 +104,58 @@ state="${XDG_CACHE_HOME:-$HOME/.cache}/aws-login-link"
 mkdir -p "$state"
 log="$state/$profile.log" pidfile="$state/$profile.pid"
 
+# Machines whose AWS user is not mine, keyed by their local account. The
+# browser that opens the link decides the user, so the result is checked.
+expect=""
+case "$(id -un)" in
+  michaelkang) expect="mkang@implentio.com" ;;
+esac
+right_user() {  # $1 = arn
+  [[ -z "$expect" ]] && return 0
+  [[ "$(printf %s "${1##*/}" | tr '[:upper:]' '[:lower:]')" == "$expect" ]]
+}
+logout() {
+  local session hash
+  session=$(awk -v p="[profile $profile]" '$0 == p { f = 1; next } /^\[/ { f = 0 } f && /^sso_session/ { print $3 }' "$config")
+  hash=$(printf %s "$session" | { shasum 2>/dev/null || sha1sum; } | cut -d' ' -f1)
+  rm -f "$HOME/.aws/sso/cache/$hash.json"
+  # Role credentials minted from the session outlive it unless removed too.
+  rm -f "$HOME"/.aws/cli/cache/*.json
+}
+
 identity() { "${run[@]}" sts get-caller-identity --profile "$profile" --query Arn --output text 2>/dev/null; }
 pending() { [[ -f "$pidfile" ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null; }
+
+if [[ "$mode" == "logout" ]]; then
+  pending && kill "$(cat "$pidfile")" 2>/dev/null
+  logout
+  if arn=$(identity); then echo "still logged in as $arn" >&2; exit 1; fi
+  echo "logged-out $profile"
+  exit 0
+fi
 
 if [[ "$mode" == "wait" ]]; then
   # The device code is good for about ten minutes.
   for _ in $(seq 1 330); do pending || break; sleep 2; done
-  if arn=$(identity); then echo "logged-in $arn"; exit 0; fi
+  # An older session can still be valid when a forced login fails, so the
+  # CLI's own success line is what proves this login went through.
+  if ! pending && grep -q 'Successfully logged into' "$log" && arn=$(identity); then
+    if right_user "$arn"; then echo "logged-in $arn"; exit 0; fi
+    logout
+    echo "wrong-user ${arn##*/} (this machine is $expect); session removed" >&2
+    exit 3
+  fi
   pending && echo "still waiting for approval" >&2 || { echo "login did not complete:" >&2; tail -5 "$log" >&2; }
   exit 1
 fi
 
-if (( ! force )) && arn=$(identity); then
-  echo "logged-in $arn"
-  exit 0
+if arn=$(identity); then
+  if ! right_user "$arn"; then
+    logout
+  elif (( ! force )); then
+    echo "logged-in $arn"
+    exit 0
+  fi
 fi
 
 pending && kill "$(cat "$pidfile")" 2>/dev/null
@@ -112,6 +178,12 @@ for _ in $(seq 1 60); do
     echo "link $url"
     code=$(awk '/enter the code/ { while ((getline line) > 0) if (line != "") { print line; exit } }' "$log")
     [[ -n "$code" ]] && echo "code $code"
+    if [[ -n "$expect" ]]; then
+      echo "user $expect"
+      echo "chrome googlechromes://${url#https://}"
+    fi
+    (( open_it )) && open_link <<< "link $url${expect:+
+user $expect}"
     exit 0
   fi
   pending || break
