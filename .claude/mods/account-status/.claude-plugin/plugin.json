@@ -1,0 +1,6 @@
+{
+  "name": "account-status",
+  "version": "0.2.0",
+  "description": "Shows which Claude account this session is signed in with, at the end of the status line.",
+  "types": "./types/index.d.ts"
+}
