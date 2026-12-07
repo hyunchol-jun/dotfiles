@@ -6,6 +6,7 @@ input=$(cat)
 
 cwd=$(echo "$input" | jq -r '.workspace.current_dir // .cwd // empty')
 model=$(echo "$input" | jq -r '.model.display_name // empty')
+session_id=$(echo "$input" | jq -r '.session_id // empty')
 used_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 [ -n "$used_pct" ] && used_pct=$(printf "%.0f" "$used_pct")
 rate_5h=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
@@ -107,4 +108,8 @@ if [ -n "$rate_7d" ]; then
   fi
 fi
 
-printf '%b\n' "${path_segment}${git_segment}${model_segment}${ctx_segment}${rate_segment}"
+# -- Session ID segment (dimmed) --
+session_segment=""
+[ -n "$session_id" ] && session_segment=" \033[2m${session_id}\033[0m"
+
+printf '%b\n' "${path_segment}${git_segment}${model_segment}${ctx_segment}${rate_segment}${session_segment}"
