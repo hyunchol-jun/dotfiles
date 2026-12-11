@@ -65,7 +65,7 @@ yay -S --needed --noconfirm \
 # GUI apps (only if a desktop environment is detected)
 if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
   echo "==> Installing GUI applications..."
-  sudo pacman -S --needed --noconfirm ghostty
+  sudo pacman -S --needed --noconfirm ghostty proton-vpn-gtk-app
   yay -S --needed --noconfirm \
     obsidian \
     dbeaver \
