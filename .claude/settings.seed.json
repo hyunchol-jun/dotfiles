@@ -93,5 +93,9 @@
   "autoCompactEnabled": false,
   "autoCompactWindow": 200000,
   "agentPushNotifEnabled": true,
-  "skipAutoPermissionPrompt": true
+  "skipAutoPermissionPrompt": true,
+  "syncClaudeAiSkills": false,
+  "skillOverrides": {
+    "dataviz": "off"
+  }
 }
