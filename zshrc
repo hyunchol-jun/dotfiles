@@ -46,6 +46,14 @@ alias ccox="claude --dangerously-skip-permissions --model opus --effort xhigh"
 alias ccom="claude --dangerously-skip-permissions --model opus --effort medium"
 alias cx="codex --yolo"
 
+# Run one command on this machine's usual Claude login in a work folder, where direnv
+# signs sessions in with the work account (config/direnv/lib/claude-account.sh):
+#   personal ccfh
+# For a folder's every session, the Agent Deck app's too: echo default > .claude-account
+personal() {
+  ( unset CLAUDE_CODE_OAUTH_TOKEN AGENTDECK_ACCOUNT; eval "${(q)@}" )
+}
+
 # AWS SSO login without opening a browser: prints a link to approve on any
 # device. The flow itself lives in bin/aws-login-link (agents use it through
 # the aws-login skill); this adds the fzf profile picker for typing by hand.
