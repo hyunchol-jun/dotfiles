@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Trims what Xcode and the iOS Simulator pile up, keeping what current work uses:
+#   - iOS simulator runtimes: all but the newest one of each platform
+#   - simulators: unavailable ones, and shut-down ones last booted over $DAYS days ago
+#     (never-booted ones are a few MB and stay; so does "AgentDeck Test")
+#   - DerivedData folders of projects not built or opened in $DAYS days
+#   - iOS DeviceSupport: all but the two most recent iOS versions of a plugged-in phone
+# Runs weekly from launchd/dotfiles.xcode-prune.plist; logs to ~/Library/Logs/xcode-prune.log.
+#   xcode-prune            prune
+#   xcode-prune --dry-run  only print what would go
+set -uo pipefail
+
+DAYS=30
+KEEP_DEVICE="AgentDeck Test"
+dry=0
+[[ "${1:-}" == --dry-run ]] && dry=1
+
+command -v xcrun >/dev/null || exit 0
+xcrun simctl help >/dev/null 2>&1 || exit 0
+
+say() { echo "$(date '+%F %T') $*"; }
+run() {
+  say "$*"
+  ((dry)) || "$@"
+}
+
+before_epoch=$(date -v-"${DAYS}"d +%s)
+
+# Runtimes: newest per platform stays.
+xcrun simctl runtime list -j 2>/dev/null |
+  jq -r 'to_entries[] | .value | select(.deletable != false) | "\(.platformIdentifier) \(.version) \(.identifier)"' |
+  sort -k1,1 -k2,2Vr |
+  awk 'seen[$1]++' |
+  while read -r _ version id; do
+    say "runtime $version is not the newest"
+    run xcrun simctl runtime delete "$id"
+  done
+
+# Simulators.
+((dry)) || xcrun simctl delete unavailable 2>/dev/null
+xcrun simctl list devices -j 2>/dev/null |
+  jq -r --arg keep "$KEEP_DEVICE" '.devices[][] | select(.state == "Shutdown" and .name != $keep and .lastBootedAt != null) | "\(.lastBootedAt) \(.udid) \(.name)"' |
+  while read -r booted udid name; do
+    booted_epoch=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "${booted%.*}Z" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$booted" +%s 2>/dev/null) || continue
+    ((booted_epoch < before_epoch)) || continue
+    say "simulator $name last booted $booted"
+    run xcrun simctl delete "$udid"
+  done
+
+# DerivedData: a project's info.plist is rewritten whenever Xcode opens or builds it.
+derived=~/Library/Developer/Xcode/DerivedData
+if [[ -d $derived ]]; then
+  for dir in "$derived"/*/; do
+    dir=${dir%/}
+    [[ $(basename "$dir") == ModuleCache.noindex ]] && continue
+    stamp="$dir/info.plist"
+    [[ -e $stamp ]] || stamp="$dir"
+    (($(stat -f %m "$stamp") < before_epoch)) || continue
+    run rm -rf "$dir"
+  done
+fi
+
+# DeviceSupport: the newest two stay.
+support=~/Library/Developer/Xcode/"iOS DeviceSupport"
+if [[ -d $support ]]; then
+  ls -1t "$support" | tail -n +3 | while read -r entry; do
+    run rm -rf "$support/$entry"
+  done
+fi
+
+say "done; $(df -h / | awk 'NR==2{print $4}') free"

@@ -26,6 +26,12 @@
     ~/bin/tmux-split: bin/tmux-split
     ~/bin/nav: bin/nav
     ~/bin/aws-login-link: bin/aws-login-link
+    ~/bin/xcode-prune:
+      path: bin/xcode-prune
+      if: '[ "$(uname -s)" = Darwin ]'
+    ~/Library/LaunchAgents/dotfiles.xcode-prune.plist:
+      path: launchd/dotfiles.xcode-prune.plist
+      if: '[ "$(uname -s)" = Darwin ]'
     ~/.claude/commands: .claude/commands
     ~/.claude/skills:
       path: .agents/skills
