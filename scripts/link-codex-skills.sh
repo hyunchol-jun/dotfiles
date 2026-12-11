@@ -16,10 +16,10 @@ DST="$HOME/.codex/skills"
 mkdir -p "$DST"
 
 SKILLS="grill-with-docs improve-codebase-architecture setup-matt-pocock-skills \
-to-spec to-tickets implement wayfinder prototype research tdd \
+to-spec to-tickets wayfinder prototype research tdd \
 domain-modeling codebase-design code-review resolving-merge-conflicts \
-grill-me handoff wait-what grilling writing-for-agents implement-tickets \
-implement-spec pr retro wt tmux-split"
+grill-me handoff wait-what grilling writing-for-agents \
+pr retro wt tmux-split"
 
 for s in $SKILLS; do
   if [ -e "$DST/$s" ]; then

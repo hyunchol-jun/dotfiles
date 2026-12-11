@@ -77,16 +77,6 @@
       "installedAt": "2026-07-17T07:42:13.545Z",
       "updatedAt": "2026-07-17T07:42:13.545Z"
     },
-    "implement": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/mattpocock/skills.git",
-      "skillPath": "skills/engineering/implement/SKILL.md",
-      "skillFolderHash": "f07d230f645fc9ac390cf13a450bbff12ad791a3",
-      "pluginName": "mattpocock-skills",
-      "installedAt": "2026-07-17T07:42:13.547Z",
-      "updatedAt": "2026-07-17T07:42:13.547Z"
-    },
     "improve-codebase-architecture": {
       "source": "mattpocock/skills",
       "sourceType": "github",
