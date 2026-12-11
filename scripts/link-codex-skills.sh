@@ -19,7 +19,7 @@ SKILLS="grill-with-docs improve-codebase-architecture setup-matt-pocock-skills \
 to-spec to-tickets wayfinder prototype research tdd \
 domain-modeling codebase-design code-review resolving-merge-conflicts \
 grill-me handoff wait-what grilling writing-for-agents \
-pr retro wt tmux-split"
+pr retro wt tmux-split wiki"
 
 for s in $SKILLS; do
   if [ -e "$DST/$s" ]; then
