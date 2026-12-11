@@ -1,6 +1,6 @@
 {
   "name": "account-status",
-  "version": "0.3.0",
-  "description": "Shows which Claude account this session runs on at the end of the status line, and switches it with /account.",
+  "version": "0.4.0",
+  "description": "Shows which Claude account this session runs on at the end of the status line, and switches it with /account, also as a tool for an /account sent from the Agent Deck app.",
   "types": "./types/index.d.ts"
 }

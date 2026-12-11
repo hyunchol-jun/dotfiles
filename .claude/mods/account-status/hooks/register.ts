@@ -10,6 +10,13 @@ const COMMAND = 'account'
 /** The name that means the credential the session started with. */
 const LAUNCH = 'default'
 const NAME = /^[A-Za-z0-9_-]{1,40}$/
+/** The command as a tool, under the name the engine lists it by. */
+const TOOL = 'mcp__account-status__account'
+const TOOL_DESCRIPTION = [
+  "Runs the owner's /account command: switches the Claude account this session's model requests go to, or reports the one in use.",
+  'Call it only when a message of the owner is `/account` or `/account <name>` and reached you as text, as one sent from the Agent Deck app does (a `<channel>` message): `/account` is a command of this session, not a skill, so call this tool with the name and not the Skill tool.',
+  'Never call it for any other reason, and never with a name the owner did not write. Tell the owner what it answered.',
+].join(' ')
 
 const account = atom({ plugin: 'account-status', key: 'account' } as const, null)
 const choice = atom({ plugin: 'account-status', key: 'choice' } as const, null, {
@@ -21,7 +28,9 @@ const started = atom({ plugin: 'account-status', key: 'started' } as const, fals
 
 /**
  * Names the session's Claude account at the end of the status line and lets
- * the owner switch it with `/account <name>` while the session runs.
+ * the owner switch it with `/account <name>` while the session runs. The same
+ * command is a tool of the model (`mcp__account-status__account`), for an
+ * `/account` the owner sends from the Agent Deck app, where it is a prompt.
  *
  * The name at the start is the AGENTDECK_ACCOUNT label where the environment
  * names one (the same label the Agent Deck app shows), else the email of the
@@ -73,6 +82,22 @@ export const register: Register = on => {
       description: 'Switch the Claude account this session runs on',
       argumentHint: `<name | ${LAUNCH}>`,
     })
+    await $.tool.register({
+      name: COMMAND,
+      title: 'Switch account',
+      description: TOOL_DESCRIPTION,
+      inputSchema: {
+        type: 'object',
+        properties: {
+          name: {
+            type: 'string',
+            description: `The account's name as the owner wrote it, or "${LAUNCH}" for the account the session started with. Leave it out to report the account in use.`,
+          },
+        },
+      },
+      // In the prompt from the start: the model has to know of it when the message comes.
+      isDeferred: false,
+    })
     await $.env.set('ACCOUNT_STATUS_ACTIVE', '1')
 
     const start = (await $.env.get('ACCOUNT_STATUS_START'))?.trim()
@@ -98,52 +123,16 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: COMMAND }, async ($, e) => {
-    const name = e.args.trim()
-    const now = await read($, choice)
+  on('command.run', { command: COMMAND }, async ($, e) => ({
+    text: await asked($, tokens, e.args.trim()),
+    isForPersonOnly: true,
+  }))
 
-    if (name === '') {
-      return { text: await report($), isForPersonOnly: true }
-    }
-    if (name === LAUNCH || name === (await launchLabel($))) {
-      await update($, choice, () => null)
-      // Unchecked until a response names the organization (`note`).
-      await tell($, await launchLabel($), undefined)
-
-      return {
-        text:
-          now === null
-            ? 'This session already runs on the account it started with.'
-            : `Back to the account this session started with, from the next request on.`,
-        isForPersonOnly: true,
-      }
-    }
-    if (!NAME.test(name)) {
-      return { text: `"${name}" is not an account name.`, isForPersonOnly: true }
-    }
-
-    if (await read($, closed)) {
-      return { text: CLOSED, isForPersonOnly: true }
-    }
-
-    const token = await stored($, name)
-
-    if (token === undefined) {
-      return {
-        text: `No token is stored for "${name}". Nothing changed.`,
-        isForPersonOnly: true,
-      }
-    }
-
-    tokens.set(name, token)
-    const before = await read($, served)
-    await update($, choice, (): Switch => ({ name, before, state: 'pending' }))
-    await tell($, name, undefined)
-
-    return {
-      text: `Requests go to ${name} from the next one on. The first one pays for the whole context: a prompt cache does not cross accounts.`,
-      isForPersonOnly: true,
-    }
+  // The same command for the model to run when the owner's `/account` reaches it as a
+  // message: one sent from the Agent Deck app is a prompt, which runs no command.
+  on('tool.run', { tool: TOOL }, async ($, e) => {
+    // A registered tool's result is a string: the engine refuses another shape.
+    return { result: await asked($, tokens, typeof e.name === 'string' ? e.name.trim() : '') }
   })
 
   on('http.fetch', async ($, e, next) => {
@@ -214,6 +203,47 @@ export const register: Register = on => {
 
     return next({ ...e, props: { ...e.props, text } })
   })
+}
+
+/** What `/account <name>` does, and what it answers. `tokens` keeps the token it read. */
+async function asked(
+  $: EngineInterface,
+  tokens: Map<string, string>,
+  name: string,
+): Promise<string> {
+  const now = await read($, choice)
+
+  if (name === '') {
+    return report($)
+  }
+  if (name === LAUNCH || name === (await launchLabel($))) {
+    await update($, choice, () => null)
+    // Unchecked until a response names the organization (`note`).
+    await tell($, await launchLabel($), undefined)
+
+    return now === null
+      ? 'This session already runs on the account it started with.'
+      : 'Back to the account this session started with, from the next request on.'
+  }
+  if (!NAME.test(name)) {
+    return `"${name}" is not an account name.`
+  }
+  if (await read($, closed)) {
+    return CLOSED
+  }
+
+  const token = await stored($, name)
+
+  if (token === undefined) {
+    return `No token is stored for "${name}". Nothing changed.`
+  }
+
+  tokens.set(name, token)
+  const before = await read($, served)
+  await update($, choice, (): Switch => ({ name, before, state: 'pending' }))
+  await tell($, name, undefined)
+
+  return `Requests go to ${name} from the next one on. The first one pays for the whole context: a prompt cache does not cross accounts.`
 }
 
 const CLOSED =

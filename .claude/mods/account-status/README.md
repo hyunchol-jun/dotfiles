@@ -30,6 +30,14 @@ It does not use `$.session.identity()` (the built-in privacy mod denies a person
   the session started with.
 - `/account` says which account is in use and which organization the last response named.
 
+From the phone: an `/account …` sent from the Agent Deck app reaches a terminal's session as
+a prompt, which runs no command. So the mod also registers the command as a tool of the
+model, `mcp__account-status__account` (`name`: an account, `default`, or none to report), in
+the prompt's tool list from the start; its description tells the model to call it only for
+an `/account` message of the owner's, and it does and answers exactly what the command does.
+It is a prompt: nothing makes the model call it, and in a permission mode that asks, the
+call asks first.
+
 How it works: a hook on `http.fetch` replaces the `Authorization` header of requests to
 `api.anthropic.com/v1/messages…` (`hooks/switch.ts` has the rules) and reads the response's
 `anthropic-organization-id`. The status line shows `name…` until a response came, `name`

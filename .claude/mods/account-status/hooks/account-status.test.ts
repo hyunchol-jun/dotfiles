@@ -19,6 +19,7 @@ const world = (on: On, files: Readonly<Record<string, string>> = {}): World => {
   const w: World = { drawn: [], status: [] }
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('command.register', () => ({ value: { command: 'account' } }))
+  on('tool.register', () => ({ value: { tool: 'mcp__account-status__account' } }))
   on('env.set', () => ({ value: {} }))
   on('ui.status', (_$, e) => {
     w.status.push(e.text)
@@ -312,4 +313,35 @@ test('a start account with no stored token leaves the session on its login', asy
   await $.session.start(START)
 
   expect(await line($, w)).toBe('me@example.com')
+})
+
+test('the model runs the command as a tool, for an /account sent from the phone', async ($, on) => {
+  const w = world(on)
+  const told = keychain(on, { work1: 'tok-work1' })
+  mock.env(on, {
+    AGENTDECK_ACCOUNT: 'home',
+    AGENTDECK_NODE: '/bin/node',
+    AGENTDECK_HOOK: '/deck/agentdeck-hook.mjs',
+    HOME: '/home/me',
+  })
+  const tool = (input: Record<string, unknown>): Promise<{ result?: unknown }> =>
+    $.tool.run({ tool: 'mcp__account-status__account', tool_use_id: 't1', ...input } as never)
+
+  await $.session.start(START)
+
+  expect(await tool({ name: 'work1' })).toMatchObject({
+    result: expect.stringMatching(/Requests go to work1/),
+  })
+  expect(await line($, w)).toBe('work1…')
+  expect(await tool({})).toMatchObject({
+    result: expect.stringMatching(/Account: work1, switched from home/),
+  })
+  expect(await tool({ name: 'work9' })).toMatchObject({
+    result: expect.stringMatching(/No token is stored/),
+  })
+
+  await tool({ name: 'default' })
+
+  expect(await line($, w)).toBe('home')
+  expect(told.map(t => JSON.parse(t.at(-1) ?? '{}').account)).toEqual(['work1', 'home'])
 })

@@ -13,6 +13,11 @@ export type Switch = {
 }
 
 declare module 'claude-code' {
+  /** The mod's own tool, so a hook on it type-checks before a session has listed it. */
+  interface McpToolInputs {
+    'mcp__account-status__account': { name?: string }
+  }
+
   interface PluginState {
     /**
      * `account`: the name of the account the session started with; null until
