@@ -112,4 +112,13 @@ fi
 session_segment=""
 [ -n "$session_id" ] && session_segment=" \033[2m${session_id}\033[0m"
 
-printf '%b\n' "${path_segment}${git_segment}${model_segment}${ctx_segment}${rate_segment}${session_segment}"
+# -- Account alarm (red) --
+# A session told to start on an account (ACCOUNT_STATUS_START, set by `claude` in zshrc) runs
+# on the stored login until the account-status mod switches it; the mod sets
+# ACCOUNT_STATUS_ACTIVE as it loads. Without it the requests go out on the stored login.
+alarm_segment=""
+if [ -n "${ACCOUNT_STATUS_START:-}" ] && [ -z "${ACCOUNT_STATUS_ACTIVE:-}" ]; then
+  alarm_segment=" \033[31m!! account mod not loaded: on the stored login, not ${ACCOUNT_STATUS_START}\033[0m"
+fi
+
+printf '%b\n' "${path_segment}${git_segment}${model_segment}${ctx_segment}${rate_segment}${session_segment}${alarm_segment}"

@@ -51,8 +51,9 @@ alias cx="codex --yolo"
 #   claude-as work1 cc --continue     claude-as default ccfh     personal ccfh
 # The name is one a token is stored under, as the direnv library keeps them; `default` is
 # this machine's usual login. Token and label go together, so the status line and the Agent
-# Deck app name the account the session really runs on. A running session keeps its account:
-# quit it and resume. For a folder's every session: echo <name> > .claude-account
+# Deck app name the account the session really runs on. A running session started through
+# `claude` below is switched in place with /account. For a folder's every session:
+# echo <name> > .claude-account
 claude-as() {
   if (( $# < 2 )); then
     print -u2 "usage: claude-as <account|default> <command> [arguments]"
@@ -352,11 +353,37 @@ unset __or_env __or_line
 # can refuse apiaryOs tools and pin the capture kill switch; same in bash and zsh.
 # It starts through agentdeck-claude (Agent Deck's launcher, linked onto PATH per machine) so the
 # session is mirrored in the app; on a machine without the link it runs plain claude.
+#
+# A session that starts with a work account's token (direnv, `claude-as <name>`) loads that
+# organization's managed settings, under which the account-status mod cannot switch its
+# account (`/account`). So such a session starts on this machine's stored login instead, with
+# ACCOUNT_STATUS_START naming the account: the mod sends every request to it from the first
+# one, and `/account default` and `/account <name>` switch it either way from there. The
+# organization's managed settings do not reach such a session. Kept on the token: with
+# CLAUDE_ACCOUNT_IN_PLACE=0, with --bare or --safe-mode (no mods), and on a machine with no
+# stored login or without the mod. The status line warns if the mod did not load.
 claude() {
-  if command -v agentdeck-claude >/dev/null 2>&1; then
-    APIARY_CAPTURE_DISABLED=1 agentdeck-claude --plugin-dir ~/.claude/mods/hive "$@"
+  local launcher=claude
+  command -v agentdeck-claude >/dev/null 2>&1 && launcher=agentdeck-claude
+  if _claude_starts_on_login "$@"; then
+    APIARY_CAPTURE_DISABLED=1 env -u CLAUDE_CODE_OAUTH_TOKEN -u AGENTDECK_ACCOUNT \
+      ACCOUNT_STATUS_START="$AGENTDECK_ACCOUNT" \
+      "$launcher" --plugin-dir ~/.claude/mods/hive "$@"
   else
-    APIARY_CAPTURE_DISABLED=1 command claude --plugin-dir ~/.claude/mods/hive "$@"
+    APIARY_CAPTURE_DISABLED=1 command "$launcher" --plugin-dir ~/.claude/mods/hive "$@"
   fi
+}
+# True when this `claude` should start on the stored login and switch to the labelled token's
+# account in place (see `claude` above).
+_claude_starts_on_login() {
+  [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && [ -n "${AGENTDECK_ACCOUNT:-}" ] || return 1
+  [ "${CLAUDE_ACCOUNT_IN_PLACE:-1}" != 0 ] || return 1
+  [ -f "$HOME/.claude/mods/account-status/hooks/register.ts" ] || return 1
+  grep -q '"oauthAccount"' "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" 2>/dev/null || return 1
+  local arg
+  for arg in "$@"; do
+    case $arg in --bare | --safe-mode) return 1 ;; esac
+  done
+  return 0
 }
 export PATH="$HOME/.claude/mods/hive/bin:$PATH"
