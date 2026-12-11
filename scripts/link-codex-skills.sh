@@ -15,11 +15,11 @@ SRC="$HOME/.claude/skills"
 DST="$HOME/.codex/skills"
 mkdir -p "$DST"
 
-SKILLS="grill-with-docs improve-codebase-architecture setup-matt-pocock-skills \
+SKILLS="improve-codebase-architecture setup-matt-pocock-skills \
 to-spec to-tickets wayfinder prototype research tdd \
-domain-modeling codebase-design code-review resolving-merge-conflicts \
+domain-modeling codebase-design code-review \
 grill-me handoff wait-what grilling writing-for-agents \
-pr retro wt tmux-split wiki"
+pr retro wt wiki"
 
 for s in $SKILLS; do
   if [ -e "$DST/$s" ]; then

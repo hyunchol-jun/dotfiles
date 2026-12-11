@@ -17,9 +17,6 @@ other app works.
 cxr                # codex --remote ws://127.0.0.1:4500
 ```
 
-Or from Claude Code: `/cxr <url> <what to test or do>` launches a session in
-a detached tmux window and reports the findings.
-
 ## Setup per machine
 
 `cd ~/dotfiles && git pull && ./install`

@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # tmux-split — open a pane next to a pane, capped at two panes per window.
 #
-# One implementation, two callers: the split keys in tmux.conf (prefix+| and
-# prefix+-) and agents (the `tmux-split` skill).
+# Called by the split keys in tmux.conf (prefix+| and prefix+-).
 #
 #   tmux-split [-h|-v] [-t PANE] [-c DIR] [-d] [-f] [command]
 #       -h | -v     side by side (default) | top/bottom

@@ -92,7 +92,7 @@ tmux source ~/.tmux.conf
 
 `bin/wt` creates a git worktree together with its tmux window, and removes or merges it again (`wt new`, `open`, `ls`, `rm`, `merge`, and `gc` to clear out worktrees whose PR is merged; run `wt` for the usage). It has three callers: the command line, the Neovim plugin (`:WorktreeCreate`, `:WorktreeSwitch`, `:WorktreeDelete`, `:WorktreeMerge` on `<leader>wt{c,s,d,m}`, a thin UI over `wt`), and agents through the `wt` skill.
 
-`bin/tmux-split` is the same idea for panes: `prefix+|`, `prefix+-` and the `tmux-split` skill all open panes through it, which holds each window at two panes.
+`bin/tmux-split` is the same idea for panes: `prefix+|` and `prefix+-` open panes through it, which holds each window at two panes.
 
 `scripts/tmux-menu.sh` provides tap menus for clients without a keyboard (iPad): tap the left end of the status bar for sessions, agents, windows and pane actions, the right end for the session list.
 
