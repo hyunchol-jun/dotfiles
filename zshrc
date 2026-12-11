@@ -46,13 +46,36 @@ alias ccox="claude --dangerously-skip-permissions --model opus --effort xhigh"
 alias ccom="claude --dangerously-skip-permissions --model opus --effort medium"
 alias cx="codex --yolo"
 
-# Run one command on this machine's usual Claude login in a work folder, where direnv
-# signs sessions in with the work account (config/direnv/lib/claude-account.sh):
-#   personal ccfh
-# For a folder's every session, the Agent Deck app's too: echo default > .claude-account
-personal() {
-  ( unset CLAUDE_CODE_OAUTH_TOKEN AGENTDECK_ACCOUNT; eval "${(q)@}" )
+# Run one command on another Claude account than the folder's (direnv signs work folders in
+# with the work account: config/direnv/lib/claude-account.sh):
+#   claude-as work1 cc --continue     claude-as default ccfh     personal ccfh
+# The name is one a token is stored under, as the direnv library keeps them; `default` is
+# this machine's usual login. Token and label go together, so the status line and the Agent
+# Deck app name the account the session really runs on. A running session keeps its account:
+# quit it and resume. For a folder's every session: echo <name> > .claude-account
+claude-as() {
+  if (( $# < 2 )); then
+    print -u2 "usage: claude-as <account|default> <command> [arguments]"
+    return 2
+  fi
+  local name=$1 token
+  shift
+  if [[ $name == default ]]; then
+    ( unset CLAUDE_CODE_OAUTH_TOKEN AGENTDECK_ACCOUNT; eval "${(q)@}" )
+    return
+  fi
+  if command -v security >/dev/null 2>&1; then
+    token=$(security find-generic-password -s claude-token -a "$name" -w 2>/dev/null)
+  else
+    token=$(cat "$HOME/.local/state/claude-tokens/$name" 2>/dev/null)
+  fi
+  if [[ -z $token ]]; then
+    print -u2 "claude-as: no token stored for '$name'"
+    return 1
+  fi
+  ( export CLAUDE_CODE_OAUTH_TOKEN=$token AGENTDECK_ACCOUNT=$name; eval "${(q)@}" )
 }
+personal() { claude-as default "$@" }
 
 # AWS SSO login without opening a browser: prints a link to approve on any
 # device. The flow itself lives in bin/aws-login-link (agents use it through

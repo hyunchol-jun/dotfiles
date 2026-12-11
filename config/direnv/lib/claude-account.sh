@@ -14,7 +14,7 @@
 #   echo default > .claude-account     rm .claude-account
 # direnv runs this in the folder of the nearest .envrc, so a file below that folder is not
 # seen. The file is in the global git ignore. For one terminal session without a file:
-# `personal <command>` (zshrc).
+# `claude-as <name> <command>` or `personal <command>` (zshrc).
 
 claude_account_token() {
   if command -v security >/dev/null 2>&1; then
