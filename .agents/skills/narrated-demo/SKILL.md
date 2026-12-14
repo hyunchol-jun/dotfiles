@@ -3,7 +3,7 @@ name: narrated-demo
 description: Narrated demo video of a locally running web app, recorded by a script with an AI voice (ElevenLabs) and sent to the user's phone. Use when the user wants a demo or review video of a UI change, or wants to review UI work by watching it instead of clicking through it.
 ---
 
-A **demo** is a script of **scenes** run against a web app that is already running locally. Each scene is one spoken sentence plus the clicks that show it. The engine ([`video.mjs`](video.mjs)) makes the voice, records headless Chrome with a visible cursor, times each scene to its sentence, and renders one MP4. [`examples/opsforce-agents.mjs`](examples/opsforce-agents.mjs) is a complete worked demo.
+A **demo** is a script of **scenes** run against a web app that is already running locally. Each scene is one spoken sentence plus the clicks that show it. The engine ([`video.mjs`](video.mjs)) makes the voice, records headless Chrome with a visible cursor, times each scene to its sentence, and renders one MP4. [`examples/opsforce-agents.mjs`](examples/opsforce-agents.mjs) is a complete worked demo of one page; [`examples/opsforce-december.mjs`](examples/opsforce-december.mjs) covers several pages and two sites, with cuts between them and a reset of the starting state.
 
 ## 1. Make the app ready
 
