@@ -97,5 +97,9 @@
   "syncClaudeAiSkills": false,
   "skillOverrides": {
     "dataviz": "off"
+  },
+  "voice": {
+    "enabled": true,
+    "mode": "tap"
   }
 }
