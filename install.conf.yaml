@@ -47,6 +47,7 @@
     ~/.claude/agent-state.sh: .claude/agent-state.sh
     ~/.claude/output-styles: .claude/output-styles
     ~/.claude/mods: .claude/mods
+    ~/.claude/keybindings.json: .claude/keybindings.json
     ~/.codex/notify.sh: .codex/notify.sh
     ~/.codex/AGENTS.md:
       path: .codex/AGENTS.md
